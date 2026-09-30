@@ -4,7 +4,7 @@ After=network.target
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/systrace-failslow --config /etc/systrace/config/config.slow_calc.json
+ExecStart=/usr/bin/systrace-failslow --config /etc/systrace/config/config.slow_calc.json --watch
 Restart=on-failure
 RestartSec=1
 

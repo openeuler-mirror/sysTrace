@@ -65,6 +65,7 @@ class LocalCsvDataSource(DataSourceRegistry):
         self._file_headers: Dict[str, str] = {}
         self._file_formats: Dict[str, DataFormat] = {}
         self._hccl_partial_ids: Dict[str, Dict[int, dict]] = {}
+        self._directory_missing = False
 
     def connect(self) -> None:
         pass
@@ -259,12 +260,22 @@ class LocalCsvDataSource(DataSourceRegistry):
         directory = self._params.directory_path
 
         if not os.path.isdir(directory):
-            logger.warning("Data directory not found: %s", directory)
+            if not self._directory_missing:
+                logger.warning("Data directory not found: %s", directory)
+                self._directory_missing = True
+            self._clear_file_tracking()
             return []
+
+        if self._directory_missing:
+            logger.info("Data directory is available: %s", directory)
+            self._directory_missing = False
 
         csv_files = sorted(
             f for f in os.listdir(directory) if f.endswith(".csv")
         )
+        present_files = set(csv_files)
+        for csv_file in set(self._file_offsets) - present_files:
+            self._forget_file_tracking(csv_file)
         if not csv_files:
             return []
 
@@ -306,6 +317,20 @@ class LocalCsvDataSource(DataSourceRegistry):
             self._file_offsets[csv_file] = current_size
 
         return all_new_metrics
+
+    def _clear_file_tracking(self) -> None:
+        """Reset incremental cursors while the input directory is unavailable."""
+        self._file_offsets.clear()
+        self._file_headers.clear()
+        self._file_formats.clear()
+        self._hccl_partial_ids.clear()
+
+    def _forget_file_tracking(self, csv_file: str) -> None:
+        """Drop incremental state for a file that disappeared from the directory."""
+        self._file_offsets.pop(csv_file, None)
+        self._file_headers.pop(csv_file, None)
+        self._file_formats.pop(csv_file, None)
+        self._hccl_partial_ids.pop(csv_file, None)
 
     def _detect_format_from_directory(self, directory: str) -> DataFormat:
         csv_files = [f for f in os.listdir(directory) if f.endswith(".csv")]

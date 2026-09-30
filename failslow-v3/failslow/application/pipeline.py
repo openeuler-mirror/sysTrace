@@ -3,6 +3,7 @@ Defines the core detection pipeline for the application.
 """
 
 import logging
+import time
 from typing import List, Optional, Tuple
 
 import numpy as np
@@ -627,3 +628,56 @@ class DetectionPipeline:
             logger.info("Detection pipeline finished.")
 
         return all_results
+
+    def run_incremental(
+        self,
+        task_type: TaskType,
+        task_name: str,
+        interval_seconds: float = 5.0,
+    ) -> None:
+        """Continuously process new data from a source with incremental reads."""
+        if self.data_source is None:
+            raise RuntimeError("Continuous mode requires a configured data source.")
+        if interval_seconds <= 0:
+            raise ValueError("interval_seconds must be greater than zero.")
+
+        read_incremental = getattr(self.data_source, "read_incremental", None)
+        if not callable(read_incremental):
+            raise RuntimeError(
+                "Continuous mode requires a data source with read_incremental()."
+            )
+
+        self.data_source.connect()
+        for preprocessor in self.preprocessors:
+            if hasattr(preprocessor, "set_data_source"):
+                preprocessor.set_data_source(None)
+
+        logger.info(
+            "Detection pipeline started (continuous mode, interval=%.1fs).",
+            interval_seconds,
+        )
+        try:
+            while True:
+                try:
+                    new_steps = read_incremental()
+                    if new_steps:
+                        logger.info(
+                            "Read %d new step_metrics from the data source",
+                            len(new_steps),
+                        )
+                        self._process_step(
+                            new_steps,
+                            task_type=task_type,
+                            task_name=task_name,
+                        )
+                except Exception:
+                    logger.exception(
+                        "Incremental scan failed; will retry after %.1fs",
+                        interval_seconds,
+                    )
+                time.sleep(interval_seconds)
+        finally:
+            for preprocessor in self.preprocessors:
+                if hasattr(preprocessor, "set_data_source"):
+                    preprocessor.set_data_source(self.data_source)
+            self.data_source.disconnect()
