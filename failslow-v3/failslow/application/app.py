@@ -28,13 +28,15 @@ class Application:
         self._config = config
         self._pipelines: List[DetectionPipeline] = []
 
-    def start(self):
+    def start(self, watch: bool = False, watch_interval_seconds: float = 5.0):
         """
         Initializes all pipelines and runs offline mode tasks.
         Online mode tasks are left ready for external clients to call.
         """
         logger.info("Starting FailSlow application")
         if not self._config.tasks:
+            if watch:
+                raise RuntimeError("No tasks configured for continuous mode.")
             logger.warning("No tasks configured. Application will exit.")
             return
 
@@ -78,17 +80,35 @@ class Application:
                     )
                     self._pipelines.append(pipeline)
 
-                    logger.info(f"Running offline mode for task: '{task_config.task_name}'")
-                    pipeline.run_offline(
-                        task_type=TaskType(task_config.task_type),
-                        task_name=task_config.task_name,
-                    )
+                    if watch:
+                        logger.info(
+                            "Running continuous mode for task: '%s' (scan interval %.1fs)",
+                            task_config.task_name,
+                            watch_interval_seconds,
+                        )
+                        pipeline.run_incremental(
+                            task_type=TaskType(task_config.task_type),
+                            task_name=task_config.task_name,
+                            interval_seconds=watch_interval_seconds,
+                        )
+                    else:
+                        logger.info(f"Running offline mode for task: '{task_config.task_name}'")
+                        pipeline.run_offline(
+                            task_type=TaskType(task_config.task_type),
+                            task_name=task_config.task_name,
+                        )
                 else:
+                    if watch:
+                        raise RuntimeError(
+                            f"Continuous mode requires a data source for task '{task_config.task_name}'."
+                        )
                     task = TaskFactory.create(self._config.config_path)
                     logger.info(f"Task ready for online mode: '{task_config.task_name}'")
 
             except Exception as e:
                 logger.error(f"Failed to create pipeline for task '{task_config.task_name}': {e}", exc_info=True)
+                if watch:
+                    raise
 
         logger.info("All tasks completed. Shutting down.")
 

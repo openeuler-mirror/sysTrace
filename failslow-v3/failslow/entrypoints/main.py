@@ -39,7 +39,20 @@ def main():
         required=True,
         help="Path to the JSON configuration file."
     )
+    parser.add_argument(
+        "--watch",
+        action="store_true",
+        help="Continuously scan for new data instead of exiting after one batch."
+    )
+    parser.add_argument(
+        "--watch-interval",
+        type=float,
+        default=5.0,
+        help="Seconds to wait between scans when --watch is enabled."
+    )
     args = parser.parse_args()
+    if args.watch_interval <= 0:
+        parser.error("--watch-interval must be greater than zero")
 
     config_path = Path(args.config)
 
@@ -64,7 +77,10 @@ def main():
         setup_logging(config.logging.get("level", "INFO"))
 
         app = Application(config)
-        app.start()
+        app.start(
+            watch=args.watch,
+            watch_interval_seconds=args.watch_interval,
+        )
 
     except Exception as e:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - [%(filename)s:%(lineno)d] - %(message)s")
