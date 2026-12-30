@@ -1,4 +1,5 @@
 from prometheus_client.values import MutexValue
+import time
 from prometheus_client.samples import Sample
 from prometheus_client import Gauge
 from typing import Iterable, Callable
